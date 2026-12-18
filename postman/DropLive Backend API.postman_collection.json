@@ -1,0 +1,690 @@
+{
+  "info": {
+    "_postman_id": "7c1f9a42-3e8b-4d21-9f6a-2b5c8d0e7a11",
+    "name": "DropLive Backend API — Production",
+    "description": "**DropLive Backend — Production API Collection**\n\nAuthoritative reference for the deployed DropLive REST API. Every request targets the real production routes, with real payloads and the exact response envelopes returned by the server.\n\n---\n\n### 🔗 Base URL\n\nSet the collection variable `baseUrl` to your server origin (default: `http://localhost:3000`).\n\n### 📦 Response envelope\n\n**Success** — HTTP 2xx:\n```json\n{ \"success\": true, \"message\": \"...\", \"data\": ... }\n```\n\n**Error** — HTTP 4xx / 5xx:\n```json\n{ \"success\": false, \"message\": \"...\", \"data\": null, \"code\": \"STABLE_CODE\", \"details\": null }\n```\n\n> `details` is populated only for `4xx` responses (field-level information) and is **always `null` for `5xx`** so internal details are never exposed.\n\n### 📝 Conventions\n\n| Aspect | Rule |\n| --- | --- |\n| Content type (read) | `application/json` |\n| Content type (write) | `multipart/form-data` (file field name must be `file`) |\n| Item id | MongoDB ObjectId (24 hex characters) |\n| Max file size | 5 MB |\n| Allowed formats | JPEG, JPG, PNG, WebP, PDF, DOC, DOCX, MD, XLSX |\n| Rate limit | 100 requests / 15 min per IP on `/api` |\n\n### ⚡ Realtime\n\nSocket.IO runs on the same origin and emits `online_users`, `item_created`, `item_updated`, and `item_deleted` after every committed change.\n\n### 📬 Post-collection flow\n\nRun the **Items** folder top-to-bottom: *Create* stores the new id in `itemId`, which *Read*, *Update*, and *Delete* reuse automatically.",
+    "version": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    },
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "🏥 Health",
+      "description": "Readiness probe used by load balancers, uptime monitors, and the frontend to detect backend outages.",
+      "item": [
+        {
+          "name": "Get Server Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            },
+            "description": "Reports application status, runtime environment, and the live MongoDB connection state.\n\n**200 OK** — process is alive (check `data.database.connected` for usability)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Success envelope', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.be.true;",
+                  "  pm.expect(body.data.status).to.equal('ok');",
+                  "  pm.expect(body.data).to.have.property('environment');",
+                  "  pm.expect(body.data.database).to.have.property('connected');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 — OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/health",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "health"]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                { "key": "Content-Type", "value": "application/json; charset=utf-8" },
+                { "key": "X-Content-Type-Options", "value": "nosniff" },
+                { "key": "Content-Security-Policy", "value": "default-src 'self'; ..." },
+                { "key": "RateLimit", "value": "\"100-in-15min\"; r=1; t=899" }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Health check completed.\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"environment\": \"production\",\n    \"database\": {\n      \"connected\": true,\n      \"status\": \"connected\"\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📦 Items CRUD",
+      "description": "Complete file-management lifecycle: create, list, read, update, and delete items.\n\n> **Order matters:** run *Create Item* first — it stores the new document id in the `itemId` variable, which the read, update, and delete requests reuse.",
+      "item": [
+        {
+          "name": "Create Item (upload file)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Quarterly Report", "type": "text", "description": { "type": "text", "content": "Required. 1–120 characters." } },
+                { "key": "description", "value": "Q4 summary", "type": "text", "description": { "type": "text", "content": "Optional. Max 1000 characters." } },
+                { "key": "file", "type": "file", "description": { "type": "text", "content": "Required. ≤ 5 MB. JPEG / JPG / PNG / WebP / PDF / DOC / DOCX / MD / XLSX." }, "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "Uploads a file to Cloudinary, attaches an inspirational quote as `extraData`, persists the document, and emits `item_created` to every connected client.\n\n> A notification e-mail is dispatched after a successful creation. Quote and e-mail failures never block the upload.\n\n**201 Created** — returns the full item, including the stored `fileUrl` and `publicId`.\n\n**Common errors** — `400 TITLE_REQUIRED`, `400 FILE_REQUIRED`, `415 UNSUPPORTED_FILE_TYPE`, `413 FILE_TOO_LARGE`, `400 INVALID_FILE_SIGNATURE`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.test('Created item payload', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.be.true;",
+                  "  pm.expect(body.data).to.have.property('_id');",
+                  "  pm.expect(body.data).to.have.property('fileUrl');",
+                  "  pm.expect(body.data).to.have.property('publicId');",
+                  "});",
+                  "",
+                  "// Persist the new id for the follow-up requests in this folder.",
+                  "pm.collectionVariables.set('itemId', pm.response.json().data._id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "List All Items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "Returns every item sorted **newest first**, with document URLs resolved to signed download links for raw (document) assets.\n\n**200 OK** — `{ items: [...], count: number }`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('List envelope', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.be.true;",
+                  "  pm.expect(body.data).to.have.property('items').that.is.an('array');",
+                  "  pm.expect(body.data.count).to.equal(body.data.items.length);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 — OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/items",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "items"]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Items retrieved successfully.\",\n  \"data\": {\n    \"items\": [\n      {\n        \"_id\": \"6b240b98715102021ffb6fb7\",\n        \"title\": \"Quarterly Report\",\n        \"description\": \"Q4 summary\",\n        \"fileUrl\": \"https://res.cloudinary.com/<cloud>/raw/upload/…/DropLive/report_x1y2z3.pdf\",\n        \"publicId\": \"DropLive/report_x1y2z3\",\n        \"fileType\": \"application/pdf\",\n        \"fileResourceType\": \"raw\",\n        \"fileName\": \"report.pdf\",\n        \"fileSize\": 184320,\n        \"extraData\": { \"quote\": \"Keep moving forward.\", \"author\": \"A. User\" },\n        \"createdAt\": \"2026-01-01T10:00:00.000Z\",\n        \"updatedAt\": \"2026-01-01T10:00:00.000Z\"\n      }\n    ],\n    \"count\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Item by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}"]
+            },
+            "description": "Fetches a single item by its MongoDB id.\n\n**200 OK** — the item document.\n\n**Common errors** — `400 INVALID_ITEM_ID` (malformed id), `404 ITEM_NOT_FOUND`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Item matches the requested id', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.be.true;",
+                  "  pm.expect(body.data._id).to.eql(pm.collectionVariables.get('itemId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Update Item Metadata",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Quarterly Report — Revised", "type": "text", "description": { "type": "text", "content": "Optional. 1–120 characters; omitted values keep the current data." } },
+                { "key": "description", "value": "Updated Q4 summary", "type": "text", "description": { "type": "text", "content": "Optional. Max 1000 characters." } }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}"]
+            },
+            "description": "Edits metadata **without touching the stored file** (no `file` field sent). Fields that are omitted keep their current values.\n\n**200 OK** — the updated item, and `item_updated` is broadcast to all clients.\n\n**Common errors** — `400 INVALID_ITEM_ID`, `400 TITLE_REQUIRED`, `400 TITLE_TOO_LONG`, `404 ITEM_NOT_FOUND`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Metadata updated, file untouched', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data.title).to.equal('Quarterly Report — Revised');",
+                  "  pm.expect(body.data).to.have.property('fileUrl');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Replace Item File",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "description": { "type": "text", "content": "Optional replacement file (≤ 5 MB). When sent, the previous Cloudinary asset is deleted only after the update succeeds." }, "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}"]
+            },
+            "description": "Replaces the stored file while keeping the same document. The upload happens first; the old remote asset is removed **only after** the database update succeeds, so a failure never leaves the item without its file.\n\n**200 OK** — the item with a new `fileUrl` / `publicId`, and `item_updated` is broadcast."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('File reference replaced', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data).to.have.property('fileUrl');",
+                  "  pm.expect(body.data).to.have.property('publicId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Delete Item",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}"]
+            },
+            "description": "Removes the Cloudinary asset first, then the document, guaranteeing no orphaned remote files.\n\n**200 OK** — `{ id, publicId }`, and `item_deleted` is broadcast to all clients.\n\n**Common errors** — `400 INVALID_ITEM_ID`, `404 ITEM_NOT_FOUND`, `500 CLOUDINARY_DELETE_FAILED`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Deletion receipt', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data).to.have.property('id');",
+                  "  pm.expect(body.data).to.have.property('publicId');",
+                  "});",
+                  "",
+                  "// Clear the id so later runs do not target a deleted document.",
+                  "pm.collectionVariables.unset('itemId');"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Confirm Deleted Item (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}"]
+            },
+            "description": "Sanity check that the document is really gone. Run it **after** *Delete Item* with the id still set.\n\n**404 Not Found** — `code: ITEM_NOT_FOUND`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "",
+                  "pm.test('Error envelope with stable code', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.be.false;",
+                  "  pm.expect(body.data).to.be.null;",
+                  "  pm.expect(body.code).to.equal('ITEM_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "🌐 Integrations",
+      "description": "External providers consumed by the backend.",
+      "item": [
+        {
+          "name": "Get Inspirational Quote",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/integrations/quote",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "integrations", "quote"]
+            },
+            "description": "Fetches one random quote from the configured provider and normalizes it to `{ quote, author }`.\n\n**200 OK** — normalized quote.\n\n**Provider failures** map to gateway statuses instead of 500s:\n\n| Code | Status |\n| --- | --- |\n| `QUOTE_API_TIMEOUT` | `504 Gateway Timeout` |\n| `QUOTE_API_UNAVAILABLE` | `502 Bad Gateway` |\n| `QUOTE_API_INVALID_RESPONSE` | `502 Bad Gateway` |"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test('Normalized quote shape', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data).to.have.property('quote').that.is.a('string').and.is.not.empty;",
+                  "  pm.expect(body.data).to.have.property('author').that.is.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 — OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/integrations/quote",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "integrations", "quote"]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Quote retrieved successfully.\",\n  \"data\": {\n    \"quote\": \"Keep moving forward.\",\n    \"author\": \"A. User\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "⚠️ Errors & Validation",
+      "description": "The API contract for rejected requests. Every error uses the same envelope: `success: false`, `data: null`, a stable `code`, and optional `details` (**always `null` for 5xx**).",
+      "item": [
+        {
+          "name": "Reject Missing Title",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "description", "value": "No title provided", "type": "text" },
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "Title is validated before any file is uploaded, so no remote asset is ever created for an invalid request.\n\n**400 Bad Request** — `code: TITLE_REQUIRED`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('code is TITLE_REQUIRED', () => pm.expect(pm.response.json().code).to.equal('TITLE_REQUIRED'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 — TITLE_REQUIRED",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    { "key": "description", "value": "No title provided", "type": "text" },
+                    { "key": "file", "type": "file", "src": "" }
+                  ]
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/items",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "items"]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Title is required.\",\n  \"data\": null,\n  \"code\": \"TITLE_REQUIRED\",\n  \"details\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Reject Missing File",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "No file attached", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "`POST /api/items` requires a file in the `file` field.\n\n**400 Bad Request** — `code: FILE_REQUIRED`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('code is FILE_REQUIRED', () => pm.expect(pm.response.json().code).to.equal('FILE_REQUIRED'));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Reject Unsupported File Type",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Unsupported format", "type": "text" },
+                { "key": "file", "type": "file", "description": { "type": "text", "content": "Select any file outside the allow-list (e.g. .gif, .txt, .exe)." }, "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "The extension allow-list is checked before buffering.\n\n**415 Unsupported Media Type** — `code: UNSUPPORTED_FILE_TYPE`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 415', () => pm.response.to.have.status(415));",
+                  "pm.test('code is UNSUPPORTED_FILE_TYPE', () => pm.expect(pm.response.json().code).to.equal('UNSUPPORTED_FILE_TYPE'));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Reject Spoofed File Content",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Renamed file", "type": "text" },
+                { "key": "file", "type": "file", "description": { "type": "text", "content": "Select a text (or other non-image) file renamed with a .png extension." }, "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "Content is verified by magic-byte signature, so a renamed file cannot bypass validation.\n\n**400 Bad Request** — `code: INVALID_FILE_SIGNATURE`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('code is INVALID_FILE_SIGNATURE', () => pm.expect(pm.response.json().code).to.equal('INVALID_FILE_SIGNATURE'));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Reject Oversized File (5 MB)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Too large", "type": "text" },
+                { "key": "file", "type": "file", "description": { "type": "text", "content": "Select a file larger than 5 MB." }, "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items"]
+            },
+            "description": "Enforced by Multer and mirrored by the schema.\n\n**413 Content Too Large** — `code: FILE_TOO_LARGE`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 413', () => pm.response.to.have.status(413));",
+                  "pm.test('code is FILE_TOO_LARGE', () => pm.expect(pm.response.json().code).to.equal('FILE_TOO_LARGE'));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Reject Malformed Item ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/not-a-mongodb-id",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "not-a-mongodb-id"]
+            },
+            "description": "ObjectIds are validated before any database query.\n\n**400 Bad Request** — `code: INVALID_ITEM_ID`. Applies identically to `GET`, `PUT`, and `DELETE`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('code is INVALID_ITEM_ID', () => pm.expect(pm.response.json().code).to.equal('INVALID_ITEM_ID'));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Return 404 for Unknown Route",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/does-not-exist",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "does-not-exist"]
+            },
+            "description": "Any route outside the API surface falls through to the 404 handler.\n\n**404 Not Found** — `code: ROUTE_NOT_FOUND`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('code is ROUTE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.equal('ROUTE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Return 429 When Rate Limited",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            },
+            "description": "The `/api` surface allows **100 requests per 15 minutes per IP**. Fire this request repeatedly (e.g. via *Runner* → 101 iterations) to observe the limit.\n\n**429 Too Many Requests** — `code: RATE_LIMITED`, with standard `RateLimit` response headers.\n\n> Run this request alone; the counter is shared with every other request in the collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Passes or is rate limited with a stable code', () => {",
+                  "  const code = pm.response.code;",
+                  "  pm.expect([200, 429]).to.include(code);",
+                  "  if (code === 429) {",
+                  "    pm.expect(pm.response.json().code).to.equal('RATE_LIMITED');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000", "type": "string" },
+    { "key": "itemId", "value": "", "type": "string" }
+  ]
+}

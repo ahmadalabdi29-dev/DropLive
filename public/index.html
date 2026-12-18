@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10131c">
+    <meta name="description" content="DropLive — a real-time board for sharing images and documents with everyone, the moment they land.">
+    <title>DropLive — Share it in the moment</title>
+
+    <!-- Inline SVG favicon (droplet mark) — avoids a /favicon.ico request -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 6.5c3.6 4 6 7.2 6 10.3a6 6 0 1 1-12 0c0-3.1 2.4-6.3 6-10.3Z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='m13.4 17.8 5-5m0 0h-3.4m3.4 0v3.4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+    <!-- Typography: Space Grotesk for display/brand, Inter for body copy -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/socket.io/socket.io.js" defer></script>
+    <script src="/js/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#upload-panel">Skip to content</a>
+
+    <div class="page-shell">
+      <!-- ===================================================== -->
+      <!-- Global header                                          -->
+      <!-- ===================================================== -->
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="DropLive home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M16 4.8c4.4 4.9 7.3 8.8 7.3 12.6a7.3 7.3 0 1 1-14.6 0C8.7 13.6 11.6 9.7 16 4.8Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+              <path d="M12.7 17.9 19 11.6m0 0h-4.1M19 11.6v4.1" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="brand-name">drop<span class="brand-accent">live</span></span>
+        </a>
+
+        <p class="topbar-caption">A little space for the things worth sharing.</p>
+
+        <div class="header-actions">
+          <!-- Live connection indicator + connected-clients counter -->
+          <div class="live-status" id="live-status" data-state="connecting" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-label">Connecting</span>
+            <span class="status-divider" aria-hidden="true"></span>
+            <span class="connection-info"><strong id="connection-count">—</strong><span class="connection-label"> live connections</span></span>
+          </div>
+
+          <!-- Prominent upload action (scrolls to the upload panel) -->
+          <a class="button button-primary header-upload" href="#upload-panel">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4.5 15v4.5h15V15" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="header-upload-label">Upload</span>
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <!-- ===================================================== -->
+        <!-- Hero / welcome section                                 -->
+        <!-- ===================================================== -->
+        <section class="hero" aria-labelledby="hero-heading">
+          <div class="hero-copy">
+            <p class="eyebrow hero-eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> REAL-TIME FILE SHARING</p>
+            <h1 id="hero-heading">Good things,<br><span class="hero-accent">passed around.</span></h1>
+            <p class="hero-lede">A live board for files, ideas, and little things you want to share — synced to everyone the moment it lands.</p>
+            <div class="hero-actions">
+              <a class="button button-gradient button-lg" href="#upload-panel">Share a file <span aria-hidden="true">↗</span></a>
+              <a class="button button-ghost button-lg" href="#feed-heading">Browse the board</a>
+            </div>
+          </div>
+
+          <!-- Decorative realtime composition (hidden from assistive tech) -->
+          <div class="hero-visual" aria-hidden="true">
+            <span class="hero-orbit orbit-a"></span>
+            <span class="hero-orbit orbit-b"></span>
+            <div class="hero-card">
+              <span class="hero-card-icon">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4.5 15v4.5h15V15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="hero-card-copy">
+                <strong>moodboard-final.png</strong>
+                <small>shared just now · 1.2 MB</small>
+              </span>
+              <span class="hero-card-live"><span class="hero-live-dot"></span>LIVE</span>
+            </div>
+            <span class="hero-chip chip-one">PNG · 1.2 MB</span>
+            <span class="hero-chip chip-two">updates in real time</span>
+            <span class="hero-spark spark-a">✦</span>
+            <span class="hero-spark spark-b">✦</span>
+          </div>
+        </section>
+
+        <!-- ===================================================== -->
+        <!-- Board: upload sidebar + realtime gallery               -->
+        <!-- ===================================================== -->
+        <div class="board-layout">
+          <aside class="side-column">
+            <!-- Upload panel -->
+            <section class="panel upload-panel" id="upload-panel" aria-labelledby="upload-heading">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">ADD TO THE BOARD</p>
+                  <h2 id="upload-heading">Share a file</h2>
+                </div>
+                <span class="heading-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4.5 15v4.5h15V15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+              </div>
+
+              <form id="upload-form" novalidate>
+                <label class="field-label" for="upload-title">Give it a title <span class="required-mark" aria-hidden="true">*</span></label>
+                <input class="text-input" id="upload-title" name="title" type="text" maxlength="120" placeholder="e.g. Friday's moodboard" required aria-describedby="upload-title-error">
+                <p class="field-error" id="upload-title-error"></p>
+
+                <label class="field-label" for="upload-description">A little context <span class="optional-label">OPTIONAL</span></label>
+                <textarea class="text-input text-area" id="upload-description" name="description" maxlength="1000" rows="3" placeholder="What's the story behind it?" aria-describedby="upload-description-error"></textarea>
+                <p class="field-error" id="upload-description-error"></p>
+
+                <label class="field-label" for="upload-file">Your file <span class="required-mark" aria-hidden="true">*</span></label>
+                <div class="dropzone" id="upload-dropzone">
+                  <input class="visually-hidden" id="upload-file" name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.md,.xlsx" aria-describedby="upload-file-help upload-file-error">
+                  <label class="dropzone-prompt" for="upload-file">
+                    <span class="upload-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4.5 15v4.5h15V15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </span>
+                    <span class="dropzone-title"><strong>Choose a file</strong> or drop it here</span>
+                    <small id="upload-file-help">Images &amp; documents · up to 5 MB</small>
+                  </label>
+                  <div class="selected-file" id="upload-selected-file" hidden>
+                    <span class="file-chip-icon" aria-hidden="true">FILE</span>
+                    <span class="selected-file-copy"><strong class="selected-file-name"></strong><small class="selected-file-size"></small></span>
+                    <button class="icon-button remove-file" type="button" aria-label="Remove selected file">
+                      <svg viewBox="0 0 24 24" fill="none"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <p class="field-error" id="upload-file-error"></p>
+                <p class="supported-formats">JPG, PNG, WEBP, PDF, DOC, DOCX, MD, XLSX · max 5 MB · one file at a time</p>
+
+                <button class="button button-primary upload-submit" type="submit"><span>Share with everyone</span><span aria-hidden="true">↗</span></button>
+                <p class="form-feedback" id="upload-feedback" role="status" aria-live="polite"></p>
+              </form>
+            </section>
+
+            <!-- Inspirational quote card -->
+            <section class="quote-card" aria-labelledby="quote-heading">
+              <div class="quote-topline">
+                <span class="quote-symbol" aria-hidden="true">“</span>
+                <span class="eyebrow" id="quote-heading">A THOUGHT TO KEEP</span>
+                <button class="icon-button quote-refresh" id="quote-refresh" type="button" aria-label="Refresh quote" title="Refresh quote">
+                  <svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4.5V10h-5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+              <div class="quote-body">
+                <p class="quote-text" id="quote-text">Finding a little inspiration...</p>
+                <p class="quote-author" id="quote-author"></p>
+              </div>
+              <span class="quote-deco" aria-hidden="true">”</span>
+            </section>
+          </aside>
+
+          <!-- Realtime file gallery -->
+          <section class="feed-column" aria-labelledby="feed-heading">
+            <div class="feed-heading">
+              <div>
+                <p class="eyebrow">FRESH FROM THE BOARD</p>
+                <h2 id="feed-heading">The good stuff <span class="item-count" id="item-count">—</span></h2>
+              </div>
+              <div class="feed-live"><span class="feed-live-dot" aria-hidden="true"></span> Updates live</div>
+            </div>
+
+            <div class="feed-message" id="feed-message" role="status" aria-live="polite" hidden></div>
+
+            <div class="item-grid" id="item-grid" aria-live="polite" aria-busy="true">
+              <div class="skeleton-card" aria-hidden="true"><div class="skeleton-preview"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
+              <div class="skeleton-card" aria-hidden="true"><div class="skeleton-preview"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
+              <div class="skeleton-card" aria-hidden="true"><div class="skeleton-preview"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <span>Made for sharing, not storing.</span>
+        <span>DropLive <span class="footer-spark" aria-hidden="true">✦</span></span>
+      </footer>
+    </div>
+
+    <!-- Centralized toast notification region -->
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- ===================================================== -->
+    <!-- Edit item dialog                                       -->
+    <!-- ===================================================== -->
+    <dialog class="app-dialog" id="edit-dialog" aria-labelledby="edit-heading">
+      <form class="dialog-form" id="edit-form" novalidate>
+        <div class="dialog-heading">
+          <div><p class="eyebrow">MAKE IT JUST RIGHT</p><h2 id="edit-heading">Edit your file</h2></div>
+          <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Close dialog">
+            <svg viewBox="0 0 24 24" fill="none"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+
+        <label class="field-label" for="edit-title">Title <span class="required-mark" aria-hidden="true">*</span></label>
+        <input class="text-input" id="edit-title" name="title" maxlength="120" required aria-describedby="edit-title-error">
+        <p class="field-error" id="edit-title-error"></p>
+
+        <label class="field-label" for="edit-description">Description <span class="optional-label">OPTIONAL</span></label>
+        <textarea class="text-input text-area" id="edit-description" name="description" rows="3" maxlength="1000" aria-describedby="edit-description-error"></textarea>
+        <p class="field-error" id="edit-description-error"></p>
+
+        <label class="field-label" for="edit-file">Replace file <span class="optional-label">OPTIONAL</span></label>
+        <input class="text-input file-input" id="edit-file" name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.md,.xlsx" aria-describedby="edit-file-help edit-file-error">
+        <small class="input-hint" id="edit-file-help">Leave this empty to keep the current file. Maximum 5 MB.</small>
+        <p class="field-error" id="edit-file-error"></p>
+
+        <p class="form-feedback" id="edit-feedback" role="status" aria-live="polite"></p>
+
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close-dialog>Cancel</button>
+          <button class="button button-primary" type="submit">Save changes <span aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ===================================================== -->
+    <!-- Delete confirmation dialog                             -->
+    <!-- ===================================================== -->
+    <dialog class="app-dialog confirm-dialog" id="delete-dialog" aria-labelledby="delete-heading">
+      <form class="dialog-form" id="delete-form">
+        <div class="dialog-heading">
+          <div><p class="eyebrow">ONE LAST CHECK</p><h2 id="delete-heading">Remove this file?</h2></div>
+          <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Close dialog">
+            <svg viewBox="0 0 24 24" fill="none"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="confirm-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 9v4.5m0 3h.01M10.3 4.3 2.8 17.4A1.7 1.7 0 0 0 4.3 20h15.4a1.7 1.7 0 0 0 1.5-2.6L13.7 4.3a1.7 1.7 0 0 0-3 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <p class="confirm-copy">This will remove <strong id="delete-item-name"></strong> from the board for everyone. This can't be undone.</p>
+        <p class="form-feedback" id="delete-feedback" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close-dialog>Keep it</button>
+          <button class="button button-danger" type="submit">Remove file</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ===================================================== -->
+    <!-- Item details dialog                                    -->
+    <!-- ===================================================== -->
+    <dialog class="app-dialog detail-dialog" id="detail-dialog" aria-labelledby="detail-heading">
+      <div class="dialog-form">
+        <div class="dialog-heading">
+          <div><p class="eyebrow">FILE DETAILS</p><h2 id="detail-heading">File details</h2></div>
+          <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Close dialog">
+            <svg viewBox="0 0 24 24" fill="none"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+
+        <div class="detail-preview" id="detail-preview"></div>
+
+        <p class="detail-description" id="detail-description" hidden></p>
+
+        <dl class="detail-meta">
+          <div class="detail-meta-row"><dt>File</dt><dd id="detail-filename">—</dd></div>
+          <div class="detail-meta-row"><dt>Size</dt><dd id="detail-size">—</dd></div>
+          <div class="detail-meta-row"><dt>Uploaded</dt><dd id="detail-created">—</dd></div>
+          <div class="detail-meta-row"><dt>Updated</dt><dd id="detail-updated">—</dd></div>
+        </dl>
+
+        <blockquote class="detail-quote" id="detail-quote" hidden>
+          <p id="detail-quote-text"></p>
+          <cite id="detail-quote-author"></cite>
+        </blockquote>
+
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close-dialog>Close</button>
+          <a class="button button-primary" id="detail-open" target="_blank" rel="noopener noreferrer">Open / Download <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>
